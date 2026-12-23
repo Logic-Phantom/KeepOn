@@ -31,7 +31,7 @@ export default function MeScreen() {
     const [counts, soon] = await Promise.all([countByStatus(), confirmedDatesBetween(today, addDays(today, 8))]);
     return { counts, soon: new Set(soon.map((s) => s.item.id)).size };
   });
-  const saved = data ? data.counts.active + data.counts.completed + data.counts.archived : '-';
+  const saved = data ? data.counts.pending + data.counts.active + data.counts.completed + data.counts.archived : '-';
 
   return (
     <ScreenScroll topInset>
@@ -59,7 +59,7 @@ export default function MeScreen() {
         <Divider inset={spacing.md} />
         <ListRow icon="folder-open-outline" label="보관함" value={data ? `완료·보관 ${data.counts.completed + data.counts.archived}개` : undefined} onPress={() => router.push('/library')} />
         <Divider inset={spacing.md} />
-        <ListRow icon="settings-outline" label="저장·데이터 설정" onPress={() => router.push('/settings')} />
+        <ListRow icon="settings-outline" label="설정" onPress={() => router.push('/settings')} />
         <Divider inset={spacing.md} />
         <ListRow icon="shield-checkmark-outline" label="개인정보 처리방침" onPress={() => router.push('/privacy')} />
         <Divider inset={spacing.md} />
@@ -77,7 +77,7 @@ export default function MeScreen() {
       </Card>
 
       <AppText variant="caption" tone="tertiary" align="center">
-        킵온 {APP_VERSION} · 이미지 글자 인식 {currentOcrProviderId() === 'unavailable' ? '준비 중' : currentOcrProviderId()}
+        킵온 {APP_VERSION} · 이미지 글자 인식 {currentOcrProviderId() === 'unavailable' ? '이 기기에서 지원 안 함' : '사용 가능'}
       </AppText>
     </ScreenScroll>
   );

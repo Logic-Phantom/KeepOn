@@ -4,7 +4,7 @@ import { AppText, Card, GhostButton, ScreenScroll, spacing } from '@/design-syst
 import { PRIVACY_POLICY_URL, SUPPORT_EMAIL } from '@/utils/app-info';
 
 /** Keep in sync with docs/store/PRIVACY_POLICY.md (the hosted copy linked from Play Console). */
-const POLICY_EFFECTIVE_DATE = '2026년 10월 26일';
+const POLICY_EFFECTIVE_DATE = '2026년 12월 23일';
 
 const SECTIONS: { title: string; body: string }[] = [
   {
@@ -21,7 +21,7 @@ const SECTIONS: { title: string; body: string }[] = [
   },
   {
     title: '4. 외부 전송과 제3자 제공',
-    body: '기본 기능은 네트워크를 쓰지 않아요. 링크 미리보기를 자동으로 가져오지 않아요. 링크는 사용자가 ‘열기’를 눌렀을 때만 기기의 브라우저로 넘기고, 내보내기 파일은 사용자가 고른 앱으로만 전달돼요. 개인정보를 제3자에게 제공하거나 처리를 위탁하지 않아요.',
+    body: '앱은 저장한 내용을 기기 밖으로 보내지 않아요. 링크 미리보기를 자동으로 가져오지 않아요. 링크는 사용자가 ‘열기’를 눌렀을 때만 기기의 브라우저로 넘기고, 내보내기 파일은 사용자가 고른 앱으로만 전달돼요. 개인정보를 제3자에게 제공하거나 처리를 위탁하지 않아요. 다만 Android의 이미지·PDF 글자 인식은 기기 안의 Google ML Kit로 하는데, Google 문서에 따르면 ML Kit는 이미지 내용이 아닌 진단 정보(기기·앱 정보, 처리 시간, 오류 코드 등)를 Google에 보낼 수 있어요. 설정에서 글자 인식을 끌 수 있어요.',
   },
   {
     title: '5. 권한',
@@ -29,7 +29,7 @@ const SECTIONS: { title: string; body: string }[] = [
   },
   {
     title: '6. 확인·내보내기·삭제',
-    body: '항목별로 원문·추출값·첨부를 지울 수 있고, 설정에서 전체 데이터를 JSON으로 내보내거나 모두 삭제할 수 있어요. 앱을 삭제하면 기기 안의 데이터도 함께 지워져요. 내보낸 파일에는 민감한 정보가 들어 있을 수 있으니 안전하게 보관해 주세요.',
+    body: '항목별로 원문·추출값·첨부를 지울 수 있고, 설정에서 전체 데이터를 백업 파일로 내보내거나(첨부 포함 선택 가능) 모두 삭제할 수 있어요. 앱을 삭제하면 기기 안의 데이터도 함께 지워져요. 백업 파일은 암호화되지 않고 민감한 정보가 들어 있을 수 있으니 안전하게 보관해 주세요.',
   },
   {
     title: '7. 아동',

@@ -23,6 +23,8 @@
 
 ## 데이터 보안 (Data safety)
 
+> **다시 정할 것 (2026-12-23)**: 아래 답은 OCR이 없는 빌드 기준이다. OCR이 들어간 빌드는 ML Kit가 진단 정보를 Google에 보낼 수 있으므로, 올리기 전에 [ML Kit 데이터 공개 문서](https://developers.google.com/ml-kit/android-data-disclosure)를 보고 답을 다시 정한다. "아니요"를 그대로 내지 않는다.
+
 Google 정의상 "수집"은 데이터를 **기기 밖으로 전송**하는 것이다. 킵온은 기기 안에서만 처리하므로 수집·공유가 없다.
 
 | 문항 | 답 | 근거 |
