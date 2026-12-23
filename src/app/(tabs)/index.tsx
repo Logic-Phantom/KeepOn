@@ -40,10 +40,10 @@ export default function HomeScreen() {
   const { ready, dbError, retry } = useAppState();
 
   const { data, error } = useLoader(async () => {
-    const items = await listItems({ statuses: ['active'] });
+    const [items, pending] = await Promise.all([listItems({ statuses: ['active'] }), listItems({ statuses: ['pending'], limit: 100 })]);
     const ids = items.map((i) => i.id);
     const [dates, thumbs] = await Promise.all([upcomingDates(ids, toYmd(new Date())), firstImages(ids)]);
-    return { items, dates, thumbs };
+    return { items, pendingCount: pending.length, dates, thumbs };
   });
 
   if (dbError) return <ErrorState title="데이터를 열지 못했어요" message="기기 저장 공간을 확인한 뒤 다시 시도해 주세요. 저장된 데이터는 지워지지 않았어요." onRetry={retry} />;
@@ -101,13 +101,25 @@ export default function HomeScreen() {
 
       {error ? <InlineMessage tone="error" message="목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." /> : null}
 
+      {data?.pendingCount ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/library', params: { status: 'pending' } })}
+          accessibilityRole="button"
+          accessibilityHint="임시 저장한 항목 목록을 열어요"
+          style={[styles.banner, { backgroundColor: c.accentSoft }]}>
+          <Ionicons name="time" size={20} color={c.accentText} />
+          <AppText variant="label" style={{ flex: 1, color: c.accentText }}>임시 저장 {data.pendingCount >= 100 ? '99+' : data.pendingCount}개 · 이어서 저장하기</AppText>
+          <Ionicons name="chevron-forward" size={18} color={c.accentText} />
+        </Pressable>
+      ) : null}
+
       {reviewCount ? (
         <Pressable
           onPress={() => router.push({ pathname: '/library', params: { filter: 'review' } })}
           accessibilityRole="button"
           style={[styles.banner, { backgroundColor: c.warningSoft }]}>
           <Ionicons name="alert-circle" size={20} color={c.warning} />
-          <AppText variant="label" style={{ flex: 1, color: c.warning }}>확인이 필요한 항목이 {reviewCount}개 있어요</AppText>
+          <AppText variant="label" style={{ flex: 1, color: c.warning }}>확인할 값이 남은 항목 {reviewCount}개</AppText>
           <Ionicons name="chevron-forward" size={18} color={c.warning} />
         </Pressable>
       ) : null}
@@ -121,7 +133,7 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {ready && data && !items.length ? (
+      {ready && data && !items.length && !data.pendingCount ? (
         <EmptyState
           title="아직 저장한 정보가 없어요"
           message="카카오톡·브라우저·갤러리의 공유 메뉴에서 '킵온'을 고르거나(목록에 없으면 '더보기'), 링크·텍스트를 직접 추가해 보세요."

@@ -11,9 +11,11 @@ import { AppText, BottomBar, Card, CategoryBadge, CategoryIcon, Divider, EmptySt
 import { toUserMessage } from '@/domain/errors';
 import { isOpenableUrl, isPrivateHost } from '@/features/extraction/url-utils';
 import { STATUS_LABEL } from '@/features/items/item-lifecycle';
-import { getItem, updateField, updateItem } from '@/features/items/item-repository';
-import { deleteItem, removeAttachment, setStatus } from '@/features/items/item-service';
-import { deleteReminder } from '@/features/reminders/reminder-service';
+import { getItem, updateItem } from '@/features/items/item-repository';
+import { deleteItem, editField, removeAttachment, setStatus } from '@/features/items/item-service';
+import { canRetryDelivery, DELIVERY_TEXT, deliveryState } from '@/features/reminders/reminder-policy';
+import { deleteReminder, nowLocal, rescheduleReminder } from '@/features/reminders/reminder-service';
+import * as notifications from '@/infrastructure/notifications/local-notifications';
 import { useAppState } from '@/hooks/app-state';
 import { useLoader } from '@/hooks/use-loader';
 import { formatBytes, formatIsoDate, formatLocal } from '@/utils/dates';
@@ -44,15 +46,31 @@ function CardLabel({ children }: { children: string }) {
 export default function ItemScreen() {
   const router = useRouter();
   const c = useColors();
-  const { id, saved } = useLocalSearchParams<{ id: string; saved?: string }>();
+  const { id, saved, quick, skipped } = useLocalSearchParams<{ id: string; saved?: string; quick?: string; skipped?: string }>();
   const { settings, notifyDataChanged } = useAppState();
-  const { data: item, reload } = useLoader(() => getItem(id), [id]);
+  const { data, reload } = useLoader(async () => {
+    const [found, permission, scheduled] = await Promise.all([
+      getItem(id),
+      notifications.getPermission().catch(() => 'unavailable' as const),
+      notifications.scheduledIds().catch(() => [] as string[]),
+    ]);
+    return { item: found, permission, scheduledIds: new Set(scheduled) };
+  }, [id]);
+  const item = data === undefined ? undefined : data.item;
   const [sheet, setSheet] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(saved ? { tone: 'success', text: '저장했어요. 필요하면 알림을 만들어 보세요.' } : null);
+  const [message, setMessage] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(
+    saved
+      ? { tone: 'success', text: '저장했어요. 필요하면 알림도 만들어 보세요.' }
+      : quick
+        ? { tone: 'success', text: '임시 저장했어요. 시간 날 때 ‘이어서 저장하기’로 마무리해 주세요.' }
+        : null,
+  );
 
   if (item === null) return <EmptyState title="항목을 찾을 수 없어요" message="삭제된 항목일 수 있어요." actionLabel="홈으로" onAction={() => router.replace('/')} />;
   if (!item) return null;
 
+  const pending = item.status === 'pending';
+  const review = () => router.push({ pathname: '/capture/review', params: { id: item.id } });
   const act = async (fn: () => Promise<void>, done?: string) => {
     try {
       await fn();
@@ -95,11 +113,32 @@ export default function ItemScreen() {
   const fields = item.fields.filter((f) => f.fieldType !== 'url');
   const heroImage = item.attachments.find((a) => a.mimeType.startsWith('image/'));
   const active = item.status === 'active';
+  const delivery = { scheduledIds: data!.scheduledIds, permission: data!.permission, nowLocal: nowLocal() };
+
+  const reschedule = (reminderId: string) =>
+    act(async () => {
+      const r = await rescheduleReminder(reminderId);
+      setMessage(
+        r.scheduled
+          ? { tone: 'success', text: '기기 알림을 다시 예약했어요.' }
+          : r.failed
+            ? { tone: 'error', text: '기기 알림을 예약하지 못했어요. 잠시 후 다시 시도해 주세요. 일정은 알림 탭에서 계속 볼 수 있어요.' }
+            : { tone: 'info', text: r.permission === 'unavailable' ? DELIVERY_TEXT.unavailable : '알림 권한이 꺼져 있어요. 기기 설정 > 킵온에서 알림을 허용한 뒤 다시 시도해 주세요.' },
+      );
+    });
 
   return (
     <View style={{ flex: 1 }}>
       <ScreenScroll withBottomBar>
         {message ? <InlineMessage tone={message.tone} message={message.text} /> : null}
+        {skipped ? <InlineMessage tone="warning" message={skipped} /> : null}
+        {pending ? (
+          <InlineMessage
+            tone="info"
+            title="임시 저장된 항목이에요"
+            message="찾은 날짜·금액은 아직 확인 전이에요. 저장을 마치면 알림을 만들 수 있어요."
+          />
+        ) : null}
 
         {heroImage ? <Image source={{ uri: heroImage.localUri }} style={styles.hero} contentFit="cover" accessibilityLabel="첨부 이미지" accessibilityIgnoresInvertColors /> : null}
 
@@ -111,7 +150,7 @@ export default function ItemScreen() {
             <Row wrap gap={spacing.xxs} style={{ marginTop: 2 }}>
               <CategoryBadge category={item.category} />
               {item.status !== 'active' ? <StatusBadge label={STATUS_LABEL[item.status]} /> : null}
-              {item.needsReview ? <StatusBadge label="검토 필요" icon="alert-circle-outline" tone="warning" /> : null}
+              {item.needsReview && !pending ? <StatusBadge label="검토 필요" icon="alert-circle-outline" tone="warning" /> : null}
             </Row>
           </View>
           <IconButton icon={item.pinned ? 'pin' : 'pin-outline'} label={item.pinned ? '고정 해제' : '목록 맨 위에 고정'} active={item.pinned} onPress={() => act(() => updateItem(item.id, { pinned: !item.pinned }))} />
@@ -124,7 +163,12 @@ export default function ItemScreen() {
               {fields.map((f, i) => (
                 <View key={f.id}>
                   {i ? <Divider inset={spacing.md} /> : null}
-                  <ExtractedFieldRow field={f} maskByDefault onConfirm={(v) => act(() => updateField(f.id, { userConfirmed: v }))} />
+                  <ExtractedFieldRow field={f} maskByDefault onConfirm={(v) =>
+                      act(async () => {
+                        const m = await editField(f.id, { userConfirmed: v }, settings.defaultReminderHour);
+                        if (m) setMessage({ tone: 'info', text: m });
+                      })
+                    } />
                 </View>
               ))}
             </Card>
@@ -160,20 +204,29 @@ export default function ItemScreen() {
             {active ? <GhostButton compact icon="add" label="만들기" onPress={() => setSheet(true)} testID="add-reminder" /> : null}
           </View>
           {item.reminders.length ? (
-            item.reminders.map((r) => (
-              <View key={r.id}>
-                <Divider inset={spacing.md} />
-                <Row gap={spacing.sm} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}>
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="numeric">{formatLocal(r.scheduledAt)}</AppText>
-                    <AppText variant="caption" tone="tertiary">
-                      {r.title} · {!r.enabled ? '꺼짐 (보관·완료된 항목)' : r.notificationId ? '기기 알림 예약됨' : '앱 안에서만 표시 (기기 알림 없음)'}
-                    </AppText>
-                  </View>
-                  <IconButton icon="trash-outline" label="알림 삭제" onPress={() => act(() => deleteReminder(r.id), '알림을 삭제했어요.')} />
-                </Row>
-              </View>
-            ))
+            item.reminders.map((r) => {
+              const state = deliveryState(r, delivery);
+              const canReenable = state === 'off' && active;
+              return (
+                <View key={r.id}>
+                  <Divider inset={spacing.md} />
+                  <Row gap={spacing.sm} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="numeric">{formatLocal(r.scheduledAt)}</AppText>
+                      <AppText variant="caption" tone={state === 'scheduled' || state === 'off' || state === 'past' ? 'tertiary' : 'warning'}>
+                        {r.title} · {DELIVERY_TEXT[state]}
+                      </AppText>
+                      {canRetryDelivery(state) || canReenable ? (
+                        <View style={{ alignSelf: 'flex-start' }}>
+                          <GhostButton compact icon="refresh" label={canReenable ? '다시 켜기' : '다시 예약'} onPress={() => reschedule(r.id)} />
+                        </View>
+                      ) : null}
+                    </View>
+                    <IconButton icon="trash-outline" label="알림 삭제" onPress={() => act(() => deleteReminder(r.id), '알림을 삭제했어요.')} />
+                  </Row>
+                </View>
+              );
+            })
           ) : (
             <AppText variant="secondary" tone="tertiary" style={{ paddingHorizontal: spacing.md, paddingBottom: spacing.md }}>아직 알림이 없어요. 알림은 자동으로 만들지 않아요.</AppText>
           )}
@@ -228,10 +281,14 @@ export default function ItemScreen() {
       <BottomBar>
         {active ? (
           <SecondaryButton label="보관함으로 이동" onPress={() => act(() => setStatus(item.id, 'archived'), '보관했어요. 보관함의 보관됨 탭에서 볼 수 있고, 알림은 꺼졌어요.')} style={{ flex: 1 }} />
-        ) : (
-          <SecondaryButton label="진행 중으로 되돌리기" onPress={() => act(() => setStatus(item.id, 'active'), '진행 중으로 되돌렸어요. 필요하면 알림을 다시 만들어 주세요.')} style={{ flex: 1 }} />
+        ) : pending ? null : (
+          <SecondaryButton label="진행 중으로 되돌리기" onPress={() => act(() => setStatus(item.id, 'active'), item.reminders.length ? '진행 중으로 되돌렸어요. 알림은 ‘다시 켜기’로 켤 수 있어요.' : '진행 중으로 되돌렸어요.')} style={{ flex: 1 }} />
         )}
-        <PrimaryButton label="수정" onPress={() => router.push({ pathname: '/item/edit/[id]', params: { id: item.id } })} style={{ flex: 1 }} />
+        {pending ? (
+          <PrimaryButton icon="checkmark" label="이어서 저장하기" onPress={review} style={{ flex: 1 }} testID="review-pending" />
+        ) : (
+          <PrimaryButton label="수정" onPress={() => router.push({ pathname: '/item/edit/[id]', params: { id: item.id } })} style={{ flex: 1 }} />
+        )}
       </BottomBar>
 
       {sheet ? <ReminderSheet item={item} visible={sheet} onClose={() => setSheet(false)} defaultHour={settings.defaultReminderHour} onCreated={(text) => { setMessage({ tone: 'success', text }); notifyDataChanged(); reload(); }} /> : null}

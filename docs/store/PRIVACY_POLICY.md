@@ -3,7 +3,7 @@
 > 게시용 원본. 같은 내용을 `site/privacy-policy.html`(GitHub Pages 게시본)로 변환해 두었다. 앱 안의 화면(`src/app/privacy.tsx`)과 내용·시행일을 함께 고친다.
 > 법률 자문이 아니므로 필요하면 전문가 검토를 받는다.
 
-시행일: 2026년 10월 26일
+시행일: 2026년 12월 23일
 
 임채명(이하 "개발자")은 Android 앱 「킵온(KeepOn)」(이하 "앱")을 이용하는 분의 개인정보를 소중히 다루며, 「개인정보 보호법」 등 관련 법령을 지킵니다. 이 처리방침은 앱이 어떤 정보를 어떻게 다루는지 설명합니다.
 
@@ -42,8 +42,10 @@
 개발자는 개인정보를 제3자에게 제공하거나 처리를 위탁하지 않습니다.
 다만 사용자가 직접 다음 동작을 할 때 정보가 다른 앱으로 넘어갑니다.
 - 링크 ‘열기’: 해당 주소를 기기의 브라우저로 넘깁니다. 이후 처리는 브라우저와 해당 사이트의 정책을 따릅니다.
-- ‘내보내기’: 데이터 파일(JSON)을 사용자가 고른 앱으로 넘깁니다.
+- ‘내보내기’: 백업 파일(JSON, 첨부 포함 선택 가능, 암호화되지 않음)을 사용자가 고른 앱으로 넘깁니다.
 - 첨부 ‘다른 앱으로 열기’: 해당 파일을 사용자가 고른 앱으로 넘깁니다.
+
+Android의 이미지·PDF 글자 인식은 기기 안의 Google ML Kit로 합니다. 이미지와 인식한 글자는 기기 밖으로 보내지 않지만, Google 문서에 따르면 ML Kit는 진단 정보(기기·앱 정보, 식별자, 처리 시간, 오류 코드 등)를 Google에 보낼 수 있습니다. 설정에서 글자 인식을 끌 수 있습니다.
 
 ## 5. 앱이 사용하는 권한
 
@@ -69,7 +71,7 @@
 
 ## 8. 안전성 확보 조치
 
-- 외부 전송 기능이 없도록 설계했습니다.
+- 저장한 내용을 외부로 보내는 기능이 없도록 설계했습니다.
 - 오류 기록에는 원문, 링크, 쿠폰 코드, 파일 경로를 남기지 않습니다.
 - 쿠폰·주문·예약 번호와 전화번호는 화면에서 기본으로 가려 둡니다.
 - 알림 문구에는 금액·코드·원문을 넣지 않습니다.
@@ -91,6 +93,6 @@
 
 ## Privacy Policy (English summary)
 
-Effective: October 26, 2026
+Effective: December 23, 2026
 
-KeepOn (킵온) does not collect, transmit or share any personal data. There is no account, no server, and no analytics, advertising or crash-reporting SDK, and the advertising ID is not used. Content you share into the app or add yourself (links, text, images, PDFs) and the dates, amounts and codes found in it are stored only on your device, unencrypted, protected by the operating system's app sandbox, until you delete them or uninstall the app. If Android device backup is on, app data may be included in your own Google account backup, which the developer cannot access. Links open in your browser only when you tap them; exports go only to the app you choose. Permissions: notifications (requested when you create your first reminder), run at startup (restore scheduled reminders), vibration. Photos are read only through the system photo picker. Contact: dlacoaud96@gmail.com.
+KeepOn (킵온) sends none of your content to the developer or anyone else, and the developer collects no personal data. There is no account, no server, and no analytics, advertising or crash-reporting SDK, and the advertising ID is not used. Content you share into the app or add yourself (links, text, images, PDFs) and the dates, amounts and codes found in it are stored only on your device, unencrypted, protected by the operating system's app sandbox, until you delete them or uninstall the app. If Android device backup is on, app data may be included in your own Google account backup, which the developer cannot access. On Android, text in images and PDFs is recognised on the device with Google ML Kit; according to Google, ML Kit may send diagnostic data (device and app information, identifiers, performance metrics, error codes) to Google, and you can turn text recognition off in Settings. Links open in your browser only when you tap them; exports go only to the app you choose. Permissions: notifications (requested when you create your first reminder), run at startup (restore scheduled reminders), vibration. Photos are read only through the system photo picker. Contact: dlacoaud96@gmail.com.

@@ -2,15 +2,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
-import { ActionRow, AppText, BottomBar, CategoryIcon, IconButton, InlineMessage, PrimaryButton, Row, ScreenScroll, SectionHeader, StatusBadge, TextField, elevation, radius, spacing, useColors } from '@/design-system';
+import { ActionRow, AppText, BottomBar, CategoryIcon, IconButton, InlineMessage, PrimaryButton, Row, ScreenScroll, SecondaryButton, SectionHeader, StatusBadge, TextField, elevation, radius, spacing, useColors } from '@/design-system';
 import { CATEGORY_INFO } from '@/domain/categories';
 import { messageFor, toUserMessage } from '@/domain/errors';
 import { categoryHint, classify } from '@/features/extraction/category-classifier';
 import { pickDocuments, pickImages } from '@/features/capture/attachment-import-service';
-import { createDraft, OCR_SUMMARY_TEXT } from '@/features/capture/capture-service';
+import { captureItem, type CaptureMode } from '@/features/capture/capture-service';
 import { domainOf, extractUrls } from '@/features/extraction/url-utils';
 import { MAX_ITEMS_PER_SHARE, MAX_TEXT_LENGTH } from '@/features/incoming-share/mime-validation';
 import { normalizeSharePayloads } from '@/features/incoming-share/share-payload-normalizer';
@@ -54,7 +54,7 @@ export default function CaptureScreen() {
   const normalized = useMemo(() => normalizeSharePayloads(share.payloads), [share.payloads]);
   const [inputs, setInputs] = useState<CaptureInput[]>([]);
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<CaptureMode | null>(null);
   const [notice, setNotice] = useState<{ tone: 'warning' | 'error' | 'info'; text: string } | null>(null);
 
   // Adopt each new shared payload once (state derived during render, React's "previous value" pattern).
@@ -73,7 +73,7 @@ export default function CaptureScreen() {
   const shareNotice = adopted?.rejected
     ? { tone: 'warning' as const, text: `${adopted.rejected}개는 가져오지 못했어요. ${adopted.reason ?? ''}` }
     : params.source === 'share' && !adopted
-      ? { tone: 'info' as const, text: '공유된 내용을 찾지 못했어요. 아래에서 링크·텍스트를 붙여 넣거나 파일을 선택해 주세요.' }
+      ? { tone: 'info' as const, text: '공유된 내용을 찾지 못했어요. 아래에 직접 붙여 넣거나 파일을 골라 주세요.' }
       : null;
 
   const typedInputs = (): CaptureInput[] => {
@@ -104,21 +104,28 @@ export default function CaptureScreen() {
     else setNotice({ tone: 'info', text: '클립보드가 비어 있어요.' });
   };
 
-  const analyze = async () => {
-    if (!all.length) return setNotice({ tone: 'info', text: '링크·텍스트를 입력하거나 파일을 추가해 주세요.' });
-    setBusy(true);
+  // A ref, not only state: two taps in the same frame both see `busy === false`.
+  const running = useRef(false);
+  const save = async (mode: CaptureMode) => {
+    if (running.current) return;
+    if (!all.length) return setNotice({ tone: 'info', text: '저장할 링크·텍스트나 파일을 넣어 주세요.' });
+    running.current = true;
+    setBusy(mode);
     setNotice(null);
     try {
-      const outcome = await createDraft(all, settings);
+      const outcome = await captureItem(all, settings, mode);
       notifyDataChanged();
-      router.replace({
-        pathname: '/capture/review',
-        params: { id: outcome.itemId, ocr: OCR_SUMMARY_TEXT[outcome.ocr] ?? '', skipped: outcome.skipped.length ? `${outcome.skipped.length}개 파일은 가져오지 못했어요. ${messageFor(outcome.skipped[0])}` : '' },
-      });
+      const skipped = outcome.skipped.length ? `${outcome.skipped.length}개 파일은 가져오지 못했어요. ${messageFor(outcome.skipped[0])}` : '';
+      if (mode === 'quick') {
+        router.replace({ pathname: '/item/[id]', params: { id: outcome.itemId, quick: '1', skipped } });
+      } else {
+        router.replace({ pathname: '/capture/review', params: { id: outcome.itemId, ocr: outcome.ocr, ocrReason: outcome.ocrReason ?? '', skipped } });
+      }
     } catch (e) {
       setNotice({ tone: 'error', text: toUserMessage(e) });
     } finally {
-      setBusy(false);
+      running.current = false;
+      setBusy(null);
     }
   };
 
@@ -179,11 +186,21 @@ export default function CaptureScreen() {
 
         <InlineMessage tone="info" message="찾은 날짜·금액은 후보예요. 직접 확인하기 전까지는 알림을 만들지 않아요." />
         <AppText variant="caption" tone="tertiary">
-          {settings.retainAttachments ? '이미지·PDF 원본은 앱 안에 복사해 보관해요. 설정에서 끌 수 있어요.' : '첨부 보관이 꺼져 있어 이미지·PDF 원본은 저장하지 않아요.'}
+          {settings.retainAttachments ? '이미지·PDF 원본도 앱 안에 함께 저장돼요.' : '첨부 보관이 꺼져 있어 원본 이미지·PDF는 남기지 않아요.'}
         </AppText>
       </ScreenScroll>
-      <BottomBar>
-        <PrimaryButton label="정리하기" icon="sparkles-outline" onPress={analyze} loading={busy} disabled={!all.length} style={{ flex: 1 }} testID="analyze" />
+      <BottomBar summary={all.length ? <AppText variant="caption" tone="tertiary">바쁘면 임시 저장 — 확인은 나중에 이어서 할 수 있어요.</AppText> : undefined}>
+        <SecondaryButton
+          label="임시 저장"
+          icon="time-outline"
+          onPress={() => save('quick')}
+          loading={busy === 'quick'}
+          disabled={!all.length || busy === 'review'}
+          accessibilityHint="확인은 나중에 하고 원본만 먼저 저장해요. 알림은 만들지 않아요."
+          style={{ flex: 1 }}
+          testID="quick-save"
+        />
+        <PrimaryButton label="정리하기" icon="sparkles-outline" accessibilityHint="찾은 날짜·금액을 확인한 뒤 저장해요." onPress={() => save('review')} loading={busy === 'review'} disabled={!all.length || busy === 'quick'} style={{ flex: 1.4 }} testID="analyze" />
       </BottomBar>
     </View>
   );

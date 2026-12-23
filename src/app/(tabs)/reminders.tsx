@@ -7,10 +7,11 @@ import { AppText, CategoryBadge, EmptyState, GhostButton, InlineMessage, ScreenS
 import { fieldLabel } from '@/domain/categories';
 import type { Category } from '@/domain/models';
 import { confirmedDatesBetween } from '@/features/items/item-repository';
+import { deliveryState, MAX_SCHEDULED_REMINDERS } from '@/features/reminders/reminder-policy';
 import { upcomingReminders } from '@/features/reminders/reminder-repository';
-import { nowLocal } from '@/features/reminders/reminder-service';
+import { nowLocal, reconcileNotifications } from '@/features/reminders/reminder-service';
 import { useLoader } from '@/hooks/use-loader';
-import { getPermission } from '@/infrastructure/notifications/local-notifications';
+import { getPermission, scheduledIds } from '@/infrastructure/notifications/local-notifications';
 import { addDays, dDayLabel, formatLocal, hasTime, parseLocal, toYmd } from '@/utils/dates';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -22,7 +23,7 @@ interface Entry {
   sub: string;
   when: string;
   category: Category;
-  badge?: string;
+  badge?: { label: string; ok: boolean };
 }
 
 /** Date block (MM / DD / 요일) + title, meaning and time, category badge and D-day. */
@@ -46,7 +47,7 @@ function DateRow({ entry, onPress, past }: { entry: Entry; onPress: () => void; 
       <View style={{ flex: 1, gap: 3 }}>
         <AppText variant="bodyStrong" numberOfLines={2}>{entry.title}</AppText>
         <AppText variant="meta" tone="tertiary" numberOfLines={1}>{entry.sub}{time ? ` · ${time}` : ''}</AppText>
-        {entry.badge ? <StatusBadge label={entry.badge} icon="notifications-outline" tone="accent" /> : null}
+        {entry.badge ? <StatusBadge label={entry.badge.label} icon={entry.badge.ok ? 'notifications-outline' : 'notifications-off-outline'} tone={entry.badge.ok ? 'accent' : 'warning'} /> : null}
       </View>
       <View style={{ alignItems: 'flex-end', gap: 6 }}>
         <CategoryBadge category={entry.category} />
@@ -83,14 +84,17 @@ export default function RemindersScreen() {
   const c = useColors();
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const { data } = useLoader(async () => {
+    // Compare DB and OS first (idempotent), so the badges below describe the device as it is now.
+    await reconcileNotifications();
     const today = toYmd(new Date());
-    const [reminders, dates, permission] = await Promise.all([
+    const [reminders, dates, permission, scheduled] = await Promise.all([
       upcomingReminders(nowLocal()),
       confirmedDatesBetween(today, addDays(today, 61)),
-      getPermission().catch(() => 'denied' as const),
+      getPermission().catch(() => 'unavailable' as const),
+      scheduledIds().catch(() => [] as string[]),
     ]);
     const overdue = await confirmedDatesBetween(addDays(today, -7), today);
-    return { reminders, dates, overdue, permission };
+    return { reminders, dates, overdue, permission, scheduledIds: new Set(scheduled) };
   });
   const open = (id: string) => router.push({ pathname: '/item/[id]', params: { id } });
 
@@ -101,7 +105,10 @@ export default function RemindersScreen() {
     sub: `${r.reminder.title} 알림`,
     when: r.reminder.scheduledAt,
     category: r.item.category,
-    badge: r.reminder.notificationId ? '알림 예약됨' : undefined,
+    badge:
+      deliveryState(r.reminder, { scheduledIds: data!.scheduledIds, permission: data!.permission, nowLocal: nowLocal() }) === 'scheduled'
+        ? { label: '알림 예약됨', ok: true }
+        : { label: '기기 알림 없음', ok: false },
   }));
   const dateEntries = (list: NonNullable<typeof data>['dates']): Entry[] =>
     list.map((d) => ({ key: d.field.id, itemId: d.item.id, title: d.item.title, sub: fieldLabel('date', d.field.role), when: d.field.normalizedValue!, category: d.item.category }));
@@ -136,11 +143,18 @@ export default function RemindersScreen() {
         />
       ) : null}
 
+      {tab === 'upcoming' && data && data.reminders.length >= MAX_SCHEDULED_REMINDERS - 5 ? (
+        <InlineMessage
+          tone="warning"
+          message={`알림은 최대 ${MAX_SCHEDULED_REMINDERS}개까지 예약할 수 있어요 (지금 ${data.reminders.length}개). 가득 차면 새 알림을 만들 수 없으니 필요 없는 알림을 정리해 주세요.`}
+        />
+      ) : null}
+
       {tab === 'upcoming' && data ? (
         <>
           {reminderEntries.length ? (
             <View style={{ gap: spacing.sm }}>
-              <AppText variant="label" tone="secondary">예약된 알림 · 직접 만든 알림만 보여요</AppText>
+              <AppText variant="label" tone="secondary">예약된 알림 · ‘기기 알림 없음’은 눌러서 다시 예약할 수 있어요</AppText>
               {reminderEntries.map((e) => (
                 <DateRow key={e.key} entry={e} onPress={() => open(e.itemId)} />
               ))}
